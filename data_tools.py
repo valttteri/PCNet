@@ -2,8 +2,8 @@
 
 import os
 import json
-import boto3
-import torch
+#import boto3
+#import torch
 import ast
 import random
 import pandas as pd
@@ -21,12 +21,12 @@ from logger import Logger
 
 logs = Logger()
 
-BNB_CONFIG = BitsAndBytesConfig(
-    load_in_4bit=True,
-    bnb_4bit_compute_dtype=torch.float16,
-    bnb_4bit_quant_type="nf4",
-    bnb_4bit_use_double_quant=True,
-)
+#BNB_CONFIG = BitsAndBytesConfig(
+#    load_in_4bit=True,
+#    bnb_4bit_compute_dtype=torch.float16,
+#    bnb_4bit_quant_type="nf4",
+#    bnb_4bit_use_double_quant=True,
+#)
 
 BINARY_TREE_PROMPT = "binary_tree"
 LABELING_PROBLEM_PROMPT = "labeling_problem"
