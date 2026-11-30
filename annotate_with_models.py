@@ -203,8 +203,8 @@ def annotate_data_with_openai(
     dataset = pd.read_csv(f"{dataset_path}.csv")
 
     # Take the relevant subset for annotation
-    dataset = dataset[dataset["human_label"].isin(["pos1", "pos2", "pos3", "pos4"])]
-    dataset = dataset.reset_index(drop=True)
+    #dataset = dataset[dataset["human_label"].isin(["pos7", "pos8", "pos9"])]
+    #dataset = dataset.reset_index(drop=True)
 
     prompt_path = f"prompts/{prompt_name}.txt"
     with open(prompt_path, "r") as f:
@@ -212,14 +212,26 @@ def annotate_data_with_openai(
 
     questions = dataset["question"]
     ref_answers = dataset["answer"]
+    generated_answers = dataset["generated_answer"]
     human_labels = dataset["human_label"]
 
     # Get the generated answers
-    generated_answers = dataset["generated_answer"]
 
     labels = []
     confidences = []
     total_tokens = 0
+
+    
+    questions = [
+        "In rock climbing, a variety of different grading systems are used for assessing the difficulty of climbing routes. The more difficult the route, the higher the grade. What is the highest grade given to a climbing route?"
+    ]*5
+    ref_answers = [
+        ['9c', '5.15d'] 
+    ]*5
+    generated_answers = [
+        "Currently the highest grade given to a traditional climbing (trad) route is E12 on the British E-grade system. One of the routes graded E12 is called 'Bon Voyage', located in Annot, France."
+    ]*5
+    human_labels = ["neg4"] * len(questions)
 
     # Create a chatbot using ChatCompletion.create() function
     for i, (q, r, m) in enumerate(zip(questions, ref_answers, generated_answers)):
@@ -257,8 +269,9 @@ def annotate_data_with_openai(
         print("##########")
         print(f"Human label:", human_labels[i])
         print("##########")
-        print(f"Model reasoning:", response["reasoning"])
-        print(f"Model label:", response["label"])
+        print(f"Model name: {annotator_model_name}")
+        print(f"Model reasoning: {response['reasoning']}")
+        print(f"Model label: {response['label']}")
         print("\n")
 
 
@@ -272,8 +285,8 @@ def annotate_data_with_openai(
 
         # Add new columns to the dataframe
         annotated_dataset[annotation_col_name] = labels
-        annotated_dataset["annotator_model"] = [annotator_model_name for i in range(len(labels))]
-        annotated_dataset["prompt_name"] = [prompt_name for i in range(len(labels))]
+        annotated_dataset["annotator_model"] = [annotator_model_name]*len(labels)
+        annotated_dataset["prompt_name"] = [prompt_name]*len(labels)
         
         if label_type == LABELING_PROBLEM_LABEL:
             # For the labeling promblem prompts, include the confidences
@@ -295,8 +308,12 @@ if __name__ == "__main__":
     gpt_oss_safeguard_120b = "openai/gpt-oss-safeguard-120b"
     gpt_oss_120b = "openai/gpt-oss-120b"
     gpt_5p4 = "gpt-5.4"
+
+    ### Main annotation models
     gpt_5p6_sol = "gpt-5.6-sol"
     gpt_6_astra = "gpt-6-astra"
+    gpt_6p1_sol = "gpt-6.1-sol"
+    ###
 
     # Bigger models
     qwen3_next_80b_a3b_instruct = "Qwen/Qwen3-Next-80B-A3B-Instruct" # Try via API
@@ -310,6 +327,22 @@ if __name__ == "__main__":
     nemotron_3_super_120b = "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-NVFP4" 
 
     # Remember to exclude .csv from dataset_path when annotating data
+    
+    #annotator_models = [gpt_5p4, gpt_6_astra, gpt_5p6_sol]
+    annotator_models = [gpt_5p6_sol]
+    identifiers = [None]
+    
+    for model in annotator_models:
+        for idf in identifiers:
+            annotate_data_with_openai(
+                dataset_path="datasets/sanity_check/test_batches/full_set/sanity_check_mislabeled",
+                prompt_name="binary_tree3_prompt6",
+                annotator_model_name=model,
+                label_type=BINARY_LABEL,
+                identifier=idf,
+                save_results=False
+            ) 
+
     #annotate_data(
     #    dataset_path="datasets/triviaqa_filtered_samples/data1_size50_reasoning_annotated",
     #    prompt_name="binary_tree3_prompt3",
@@ -318,15 +351,6 @@ if __name__ == "__main__":
     #    verbose=False,
     #    save_results=True
     #)
-    
-    annotate_data_with_openai(
-        dataset_path="datasets/sanity_check/test_batches/sanity_check_pos1234",
-        prompt_name="binary_tree3_prompt5",
-        annotator_model_name=gpt_5p6_sol,
-        label_type=BINARY_LABEL,
-        identifier=None,
-        save_results=False
-    ) 
 
     #annotate_data_with_api(
     #    dataset_path="datasets/triviaqa_1/random_sample20.csv",
