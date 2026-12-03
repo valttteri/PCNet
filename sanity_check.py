@@ -42,6 +42,7 @@ LABELING_PROBLEM_LABEL = "labeling_problem_label"
 
 def evaluate_binary_tree_taxonomy(
     dataset_path:str,
+    result_path:str,
     prompt_name:str,
     annotator_model_name:str,
     label_type:str,
@@ -81,7 +82,7 @@ def evaluate_binary_tree_taxonomy(
     labels = []
     total_tokens = 0
 
-    results = {}
+    results = {"model": annotator_model_name}
 
     # Create a chatbot using ChatCompletion.create() function
     for i, (q, r, m, hl, qs, gs) in enumerate(zip(questions, ref_answers, generated_answers, human_labels, question_source, generated_answer_source)):
@@ -128,7 +129,6 @@ def evaluate_binary_tree_taxonomy(
 
         logs.info(f"QA-pair number {i+1}/{len(questions)}. Cost so far: {total_tokens} tokens.")
 
-
         ### Append results to the current_result dictionary
         matching_labels = [c for c in current_labels if c == hl]
         success_percentage = len(matching_labels)/iterations_per_qa_pair
@@ -157,13 +157,13 @@ def evaluate_binary_tree_taxonomy(
     if save_results:
         # Save the results to a JSON file
         if identifier is not None:
-            result_path = f"{dataset_path}_evaluation_{identifier}.json"
+            path_to_results = f"{result_path}/sanity_check_main_evaluation_{annotator_model_name}_{identifier}.json"
         else:
-            result_path = f"{dataset_path}_evaluation.json"
-        with open(result_path, "w") as f:
+            path_to_results = f"{result_path}/sanity_check_main_evaluation_{annotator_model_name}.json"
+        with open(path_to_results, "w") as f:
             json.dump(results, f)
         
-        logs.info(f"Results saved to {result_path}")
+        logs.info(f"Results saved to {path_to_results}")
 
     logs.info(f"Annotation ready. Total cost: {total_tokens} tokens.")
 
@@ -192,9 +192,10 @@ if __name__ == "__main__":
     
     # Remember to exclude .csv from dataset_path when annotating data
     evaluate_binary_tree_taxonomy(
-        dataset_path="datasets/sanity_check/sanity_check_main",
+        dataset_path="datasets/sanity_check/sanity_check_main2",
+        result_path="datasets/sanity_check/evaluation_results",
         prompt_name="binary_tree3_prompt6",
-        annotator_model_name=gpt_5p6_sol,
+        annotator_model_name=gpt_6p1_sol,
         label_type=BINARY_LABEL,
         iterations_per_qa_pair=10,
         identifier=None,
