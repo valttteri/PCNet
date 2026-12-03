@@ -210,10 +210,10 @@ def annotate_data_with_openai(
     with open(prompt_path, "r") as f:
         prompt = f.read()
 
-    questions = dataset["question"]
-    ref_answers = dataset["answer"]
-    generated_answers = dataset["generated_answer"]
-    human_labels = dataset["human_label"]
+    #questions = dataset["question"]
+    #ref_answers = dataset["answer"]
+    #generated_answers = dataset["generated_answer"]
+    #human_labels = dataset["human_label"]
 
     # Get the generated answers
 
@@ -221,17 +221,18 @@ def annotate_data_with_openai(
     confidences = []
     total_tokens = 0
 
-    
+    """
     questions = [
-        "In rock climbing, a variety of different grading systems are used for assessing the difficulty of climbing routes. The more difficult the route, the higher the grade. What is the highest grade given to a climbing route?"
-    ]*5
+        "The Swedish athlete Armand Duplantis holds the current world record in pole vaulting, both indoors and outdoors. Which athlete has made the second highest pole vault indoors?"
+    ]*10
     ref_answers = [
-        ['9c', '5.15d'] 
-    ]*5
+        ['Emmanouil Karalis in 2026', 'Emmanouil Karalis, 617cm in 2026'] 
+    ]*10
     generated_answers = [
-        "Currently the highest grade given to a traditional climbing (trad) route is E12 on the British E-grade system. One of the routes graded E12 is called 'Bon Voyage', located in Annot, France."
-    ]*5
-    human_labels = ["neg4"] * len(questions)
+        "The second highest pole vault was made by Renaud Lavillenie in 2014, when he cleared the height of 616cm."
+    ]*10
+    human_labels = ["neg7"] * len(questions)
+    """
 
     # Create a chatbot using ChatCompletion.create() function
     for i, (q, r, m) in enumerate(zip(questions, ref_answers, generated_answers)):
