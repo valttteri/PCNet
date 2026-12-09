@@ -210,10 +210,10 @@ def annotate_data_with_openai(
     with open(prompt_path, "r") as f:
         prompt = f.read()
 
-    #questions = dataset["question"]
-    #ref_answers = dataset["answer"]
-    #generated_answers = dataset["generated_answer"]
-    #human_labels = dataset["human_label"]
+    questions = dataset["question"]
+    ref_answers = dataset["answer"]
+    generated_answers = dataset["generated_answer"]
+    human_labels = dataset["human_label"]
 
     # Get the generated answers
 

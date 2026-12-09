@@ -2,8 +2,8 @@
 
 import os
 import json
-#import boto3
-#import torch
+import boto3
+import torch
 import ast
 import random
 import pandas as pd
@@ -21,12 +21,12 @@ from logger import Logger
 
 logs = Logger()
 
-#BNB_CONFIG = BitsAndBytesConfig(
-#    load_in_4bit=True,
-#    bnb_4bit_compute_dtype=torch.float16,
-#    bnb_4bit_quant_type="nf4",
-#    bnb_4bit_use_double_quant=True,
-#)
+BNB_CONFIG = BitsAndBytesConfig(
+    load_in_4bit=True,
+    bnb_4bit_compute_dtype=torch.float16,
+    bnb_4bit_quant_type="nf4",
+    bnb_4bit_use_double_quant=True,
+)
 
 BINARY_TREE_PROMPT = "binary_tree"
 LABELING_PROBLEM_PROMPT = "labeling_problem"
@@ -35,7 +35,7 @@ V4_HALLU_AUDIT_SHORT_PROMPT = "v4_hallu_audit_short"
 BINARY_LABEL = "binary_label"
 
 def annotation_label_metrics(dataset_path, col1_name, col2_name):
-    # Compute raw agreement and Cohen's kappa score between two annotation lable columns
+    # Compute raw agreement and Cohen's kappa score between two annotation label columns
     logs.info("Computing metrics")
     df = pd.read_csv(dataset_path)
 
@@ -54,8 +54,6 @@ def annotation_label_metrics(dataset_path, col1_name, col2_name):
         else:
             col2_dict = ast.literal_eval(df.loc[i, col2_name])
             col2_label = col2_dict["label"]
-
-
 
         if col1_label == "UD":
             undefined += 1
@@ -92,7 +90,7 @@ def create_data_subset(
     else:
         # Load dataset from huggingface
         if "trivia_qa" in dataset_path:
-            dataset = load_dataset(dataset_path, "rc.nocontext", split=f"validation[:{sample_size}]")
+            dataset = load_dataset(dataset_path, "rc.nocontext", split=f"validation[:{subset_size}]")
         dataset = dataset.to_pandas()
 
     sample = dataset.sample(n=subset_size)
