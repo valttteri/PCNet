@@ -31,7 +31,7 @@ def sanity_check_evaluation_specs(
     correct_label_counts = []
 
     for key, value in data.items():
-        if key.lower() == "model":
+        if not key.startswith("QA"):
             continue
         human_label = value["human_label"]
         annotation_info = value["annotation"]
@@ -87,12 +87,13 @@ def sanity_check_evaluation_specs(
     axes[1].tick_params(axis='x', rotation=45)
     
     plt.tight_layout()
-    plt.savefig("output.png")
+    plt.show()
+    #plt.savefig("output.png")
     print("done")
 
 if __name__ == "__main__":
-    data_path = "datasets/sanity_check/evaluation_results/sanity_check_main_evaluation_gpt-6p1-sol.json"
+    data_path = "datasets/sanity_check/evaluation_results/sanity_check_evaluation_typesafe_jev-1.14.json"
     sanity_check_evaluation_specs(
         data_path=data_path,
-        model_name="GPT-6.1-Sol"
+        model_name="Jev-1.14"
     )
