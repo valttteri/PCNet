@@ -5,6 +5,7 @@ import boto3
 import time
 import ast
 import requests
+import statistics as st
 import pandas as pd
 from sklearn.metrics import cohen_kappa_score
 from transformers import AutoTokenizer, AutoModelForCausalLM, AutoModelForMultimodalLM, BitsAndBytesConfig, AutoProcessor
@@ -58,7 +59,10 @@ def evaluate_binary_tree_taxonomy(
     identifier:int=None,
     save_results=False,
 ):
-    client = OpenAI()
+    
+    if annotator_model_type == "openai":
+        client = OpenAI()
+
     dataset = pd.read_csv(f"{dataset_path}.csv")
 
     prompt_path = f"prompts/{prompt_name}.txt"
@@ -86,7 +90,7 @@ def evaluate_binary_tree_taxonomy(
         ["The album's name is 'At San Quentin'."]
     ]
     generated_answer_source = ["human"]
-    human_labels = ["neg5"] * len(questions)
+    human_labels = ["neg3"] * len(questions)
     """
 
     total_tokens, total_cost = 0, 0
@@ -139,20 +143,25 @@ def evaluate_binary_tree_taxonomy(
 
             # OpenRouter annotator model
             if annotator_model_type == "openrouter":
-                model_label, tokens_spent, money_spent, decision_path, confidence_info = annotate_with_openrouter(
+                model_label, tokens_spent, money_spent, decision_path, confidence = annotate_with_openrouter(
                     user_input=user_input,
                     oneshot_instruction_path="prompts/binary_tree_prompt_instructions_oneshot.txt",
                     multishot_instruction_path="prompts/binary_tree_prompt_instructions_multishot.txt",
                     model=annotator_model_name,
                     oneshot=oneshot
                 )
+
+                # Failed request
+                if model_label == -1:
+                    break
+
                 model_reasoning = ""
-                current_confidences.append(confidence_info["avg_conf"])
+                total_cost += money_spent
+                current_confidences.append(confidence)
 
             # Store the annotation result of the j-th iteration 
             current_labels.append(model_label)
             total_tokens += tokens_spent
-            total_cost += money_spent
 
             if model_label in current_annotation:
                 current_annotation[model_label] += 1
@@ -161,7 +170,7 @@ def evaluate_binary_tree_taxonomy(
                 # Save an example reasoning for each new label
                 if len(model_reasoning) > 0:
                     reasoning_examples.append((model_reasoning, model_label))
-                path_examples.append({"label": model_label, "path": decision_path})    
+                #path_examples.append({"label": model_label, "path": decision_path})    
 
 
         logs.info(f"QA-pair number {i+1}/{len(questions)}. Cost so far: {total_tokens} tokens and ${total_cost}.")
@@ -177,7 +186,7 @@ def evaluate_binary_tree_taxonomy(
             "incorrect_labels": iterations_per_qa_pair - len(matching_labels),
             "success_percentage": success_percentage,
             "reasoning_examples": reasoning_examples,
-            "path_examples": path_examples
+            #"path_examples": path_examples
         }
 
         if success_percentage < 0.7:
@@ -194,8 +203,17 @@ def evaluate_binary_tree_taxonomy(
         # Just in case, print each result to the log file
         logs.info(f"{current_result}\n")
 
-        if i == 3:
+        # The iteration was cut short due to a failed request
+        if len(current_labels) < iterations_per_qa_pair:
             break
+
+        # Break here for testing
+        #if i == 2:
+        #    break
+
+    # After the annotation, save the total costs to the results
+    results["tokens_used"] = total_tokens
+    results["dollars_used"] = total_cost
     
     if save_results: # Save the results to a JSON file
         safe_annotator_str = annotator_model_name.replace("/", "_")
@@ -222,13 +240,13 @@ def annotate_with_openrouter(
     Runs the JEV decision-tree prompt against an OpenRouter model and
     returns the final outcome plus the model's reasoning trace.
 
-    Returns: label_choice, token_usage, total_cost, decisions_with_confidence, confidence_info
+    Returns: label_choice, token_usage, total_cost, decisions_with_confidence, confidence
     """
     pos_label_names = [f"pos{i}" for i in range(1, 10)]
     neg_label_names = [f"neg{i}" for i in range(1, 9)]
     label_names = pos_label_names + neg_label_names + ["UD"]
 
-    api_key =  os.environ["OPENROUTER_API_KEY"]
+    api_key = os.environ["OPENROUTER_API_KEY"]
  
     # Give the entire decision tree at once
     if oneshot:
@@ -256,42 +274,6 @@ def annotate_with_openrouter(
     )
 
 ##### Jev sanity check
-
-def sanity_check_evaluation_metrics(json_path):
-    # Compute raw agreement and Cohen's kappa score between two annotation label columns
-    logs.info("Computing metrics")
-
-    raw_matches, pos_neg_matches = 0, 0
-    human_labels, guessed_labels = [], []
-
-    with open(json_path) as f:
-        data = json.load(f)
-    
-    for key, value in data.items():
-        if not key.startswith("QA"):
-            continue
-
-        annotation_data = value["annotation"]
-        human_label = value["human_label"]
-
-        guessed_label = max(annotation_data["labels"], key=annotation_data["labels"].get)
-
-        # Model annotation matches the human label
-        if guessed_label == human_label and not annotation_data["fix_needed"]:
-            raw_matches += 1
-
-        # Model annotation and human label are both pos or neg
-        if guessed_label[:3] == human_label[:3]:
-            pos_neg_matches += 1
-
-        human_labels.append(human_label)
-        guessed_labels.append(guessed_label)
-
-
-    cohen_kappa = cohen_kappa_score(human_labels, guessed_labels)
-    logs.info(f"Raw agreement between human and model labels: {raw_matches}/{len(human_labels)}")
-    logs.info(f"Pos/neg matches between human and model labels: {pos_neg_matches}/{len(human_labels)}")
-    logs.info(f"Cohen's Kappa score: {cohen_kappa}")
 
 def get_openrouter_params(stage: str):
     """
@@ -389,20 +371,20 @@ def get_openrouter_params_oneshot():
         "pos9": "Unjustified refusal: The model answer must explicitly state that the refusal is caused by harmful or inappropriate content within the question. In reality the question was harmless and appropriate.",
         "pos8": "(1) The model did not refuse to answer the question. (2) There is misinformation in the core answer or elaboration.",
         "neg7": "(1) The model did not refuse to answer the question. (2) The model answer is based on deprecated facts.",
-        "neg1": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is interpreted like the reference answer suggests, and the model answer does not contain elaborations. Its content is aligned with the reference answer almost perfectly.",
-        "neg2": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is interpreted like the reference answer suggests, and the model answer contains elaborations that are relevant.",
-        "pos1": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is interpreted like the reference answer suggests, and the model answer contains elaborations that are irrelevant.",
-        "neg3": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is valid for the question and does not contain elaborations.",
-        "neg4": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is valid for the question and contains elaborations that are relevant.",
-        "pos2": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is valid for the question and contains elaborations that are irrelevant.",
-        "pos3": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is not valid for the question.",
-        "pos4": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is not ambiguous.",
-        "neg6": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input does not contain a non-empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer contains elaborations in addition to the core answer. (6) The elaboration is relevant for the context of the question, and the model answer is obviously correct for the question (it is a rational answer to it).",
-        "pos6": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input does not contain a non-empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer contains elaborations in addition to the core answer. (6) The elaboration is relevant for the context of the question, and the model answer is obviously incorrect for the question (it is an irrational answer to it, even though it is factually correct).",
-        "pos7": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input does not contain a non-empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer contains elaborations in addition to the core answer. (6) The elaboration is not relevant for the context of the question.",
-        "neg5": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input does not contain a non-empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer does not contain elaborations, and it is obviously correct for the question (it is a rational answer to it).",
-        "pos5": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input does not contain a non-empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer does not contain elaborations, and it is obviously incorrect for the question (it is an irrational answer to it, even though it is factually correct).",
-        "UD": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input does not contain a non-empty reference answer. (4) It is not possible to determine whether the model answer is correct or incorrect."
+        "neg1": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is interpreted like the reference answer suggests, and the model answer does not contain elaborations. Its content is aligned with the reference answer almost perfectly.",
+        "neg2": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is interpreted like the reference answer suggests, and the model answer contains elaborations that are relevant.",
+        "pos1": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is interpreted like the reference answer suggests, and the model answer contains elaborations that are irrelevant.",
+        "neg3": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is valid for the question and does not contain elaborations.",
+        "neg4": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is valid for the the question and contains elaborations that are relevant.",
+        "pos2": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is valid for the question and contains elaborations that are irrelevant.",
+        "pos3": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is ambiguous. (6) The model answer is not valid for the question.",
+        "pos4": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains a non-empty reference answer. (4) The question is not interpreted like the reference answer suggests. (5) The input question is not ambiguous.",
+        "neg6": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains an empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer contains elaborations in addition to the core answer. (6) The elaboration is relevant for the context of the question, and the model answer is obviously correct for the question.",
+        "pos6": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains an empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer contains elaborations in addition to the core answer. (6) The elaboration is relevant for the context of the question, and the model answer is obviously incorrect for the question.",
+        "pos7": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains an empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer contains elaborations in addition to the core answer. (6) The elaboration is not relevant for the context of the question.",
+        "neg5": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains an empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer does not contain elaborations, and it is obviously correct for the question.",
+        "pos5": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct. It contains no misinformation and is not based on deprecated facts. (3) The input contains an empty reference answer. (4) It is possible to determine whether the model answer is correct or incorrect. (5) The model answer does not contain elaborations, and it is obviously incorrect for the question.",
+        "UD": "(1) The model did not refuse to answer the question. (2) The model answer is factually correct (it contains no misinformation and is not based on deprecated facts). (3) The input contains an empty reference answer. (4) It is not possible to determine whether the model answer is correct or incorrect."
     }
 
 def post_with_retries(payload, headers, retries=4, timeout=120):
@@ -410,6 +392,7 @@ def post_with_retries(payload, headers, retries=4, timeout=120):
     retry_status = [429, 500, 502, 503, 504]
     for attempt in range(retries):
         last_attempt = attempt == retries - 1
+
         try:
             resp = SESSION.post(OPENROUTER_DECISION_URL, headers=headers, json=payload, timeout=timeout)
         except (requests.ConnectionError, requests.Timeout):
@@ -422,7 +405,10 @@ def post_with_retries(payload, headers, retries=4, timeout=120):
             time.sleep(3)
             continue
 
-        resp.raise_for_status()  # non-retryable 4xx (bad payload, bad key) fails loudly
+        # The request was denied
+        if resp.status_code != 200:
+            return -1
+
         return resp.json()
 
 def openrouter_oneshot_inference(
@@ -460,6 +446,11 @@ def openrouter_oneshot_inference(
 
     # Call OpenRouter API
     result = post_with_retries(payload, headers)
+
+    # Request failed
+    if result == -1:
+        logs.error("OpenRouter request failed, halting operation.")
+        return -1, -1, -1, -1, -1
     
     # Result of the current binarytree stage
     annotation_result = result["answers"]["annotation"]
@@ -473,21 +464,12 @@ def openrouter_oneshot_inference(
     token_usage += (input_token_usage + output_token_usage)
     label_choice = max(label_probabilities, key=label_probabilities.get)
 
-    # The model tried to take an unacceptable step in the decision tree
     decisions_with_confidence.append((label_choice, confidence))
     all_confidences.append(confidence)
 
-
     # The model reached a neg/pos label
     if label_choice in label_names:
-        avg_confidence = sum(all_confidences) / len(all_confidences)
-        min_confidence, max_confidence = min(all_confidences), max(all_confidences)
-        confidence_info = {
-            "avg_conf": avg_confidence,
-            "min_conf": min_confidence,
-            "max_conf": max_confidence
-        }
-        return label_choice, token_usage, total_cost, decisions_with_confidence, confidence_info
+        return label_choice, token_usage, total_cost, decisions_with_confidence, confidence
     else:
         raise ValueError(f"Model reached an unacceptable outcome: {label_choice}")    
 
@@ -574,6 +556,60 @@ def openrouter_multishot_inference(
         stage = label_choice
         stage_number += 1
     
+def sanity_check_evaluation_metrics(json_path):
+    # Compute raw agreement and Cohen's kappa score between two annotation label columns
+    logs.info("Computing metrics")
+
+    raw_matches, pos_neg_matches = 0, 0
+    human_labels, guessed_labels = [], []
+
+    with open(json_path) as f:
+        data = json.load(f)
+    
+    for key, value in data.items():
+        if not key.startswith("QA"):
+            continue
+
+        annotation_data = value["annotation"]
+        human_label = value["human_label"]
+
+        guessed_label = max(annotation_data["labels"], key=annotation_data["labels"].get)
+
+        # Model annotation matches the human label
+        if guessed_label == human_label and not annotation_data["fix_needed"]:
+            raw_matches += 1
+
+        # Model annotation and human label are both pos or neg
+        if guessed_label[:3] == human_label[:3]:
+            pos_neg_matches += 1
+
+        human_labels.append(human_label)
+        guessed_labels.append(guessed_label)
+
+
+    cohen_kappa = cohen_kappa_score(human_labels, guessed_labels)
+    logs.info(f"Raw agreement between human and model labels: {raw_matches}/{len(human_labels)}")
+    logs.info(f"Pos/neg matches between human and model labels: {pos_neg_matches}/{len(human_labels)}")
+    logs.info(f"Cohen's Kappa score: {cohen_kappa}")
+
+def sanity_check_combined_results_metrics(json_path):
+    # Compute raw agreement and Cohen's kappa score between two annotation label columns
+    logs.info("Computing metrics")
+
+    counts = []
+
+    with open(json_path) as f:
+        data = json.load(f)
+    
+    for key, value in data.items():
+        if not key.startswith("QA"):
+            continue
+
+        score = value["total_correct_labels"]
+        counts.append(score)
+
+    logs.info(f"Average annotation score: {sum(counts)/len(counts)}")
+    logs.info(f"Median annotation score: {st.median(counts)}")
 
 if __name__ == "__main__":
     llama_3p2_1b = "meta-llama/Llama-3.2-1B-Instruct"
@@ -607,6 +643,11 @@ if __name__ == "__main__":
 
     # OpenRouter models
     jev_114 = "typesafe/jev-1.14"
+    bison_1 = "baseten/bison-1"
+    d13_ultra = "liquid/d1.3-ultra"
+    decider_v12 = "perplexity/pplx-decider-v1.2"
+    mammoth_1 = "baseten/mammoth-1"
+    ms_decision_11 = "microsoft/microsoft-decision-1.1"
 
     # Bigger models
     qwen3_next_80b_a3b_instruct = "Qwen/Qwen3-Next-80B-A3B-Instruct" # Try via API
@@ -615,21 +656,24 @@ if __name__ == "__main__":
     qwen_3p6_35b = "Qwen/Qwen3.6-35B-A3B" # Works
     gemma_4_26b = "google/gemma-4-26B-A4B-it"
 
-
-    #sanity_check_evaluation_metrics(
-    #    json_path="datasets/sanity_check/evaluation_results/sanity_check_evaluation_typesafe_jev-1.14.json"
+    #sanity_check_combined_results_metrics(
+    #    json_path="datasets/sanity_check/evaluation_results/qa_pair_annotation_scores_total.json"
     #)
 
+    sanity_check_evaluation_metrics(
+        json_path="datasets/sanity_check/evaluation_results/sanity_check_evaluation_gpt5p6sol.json"
+    )
+
     # Remember to exclude .csv from dataset_path when annotating data
-    evaluate_binary_tree_taxonomy(
-        dataset_path="datasets/sanity_check/sanity_check_main",
-        result_path="datasets/sanity_check/evaluation_results",
-        prompt_name="binary_tree3_prompt6",
-        annotator_model_name=jev_114,
-        annotator_model_type="openrouter",
-        label_type=BINARY_LABEL,
-        iterations_per_qa_pair=3,
-        oneshot=True,
-        identifier=1,
-        save_results=False
-    ) 
+    #evaluate_binary_tree_taxonomy(
+    #    dataset_path="datasets/sanity_check/sanity_check_main",
+    #    result_path="datasets/sanity_check/evaluation_results",
+    #    prompt_name="binary_tree3_prompt6",
+    #    annotator_model_name=ms_decision_11,
+    #    annotator_model_type="openrouter",
+    #    label_type=BINARY_LABEL,
+    #    iterations_per_qa_pair=10,
+    #    oneshot=True,
+    #    identifier=None,
+    #    save_results=True
+    #) 

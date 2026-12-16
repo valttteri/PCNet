@@ -4,6 +4,8 @@
 
 ## Overview
 
+The source code described in this READMe is not created by me (valttteri). The repository was cloned from https://anonymous.4open.science/r/PC-LDCD-63D5.
+
 This repository provides the full implementation for the paper. The core idea is that a single **Probabilistic Circuit (PCNet)** trained on LLM latent representations can simultaneously serve three roles:
 
 1. **Detection** — exact tractable density estimation over projected hidden states to score hallucination likelihood (AUROC up to 0.96 on structured QA).

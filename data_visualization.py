@@ -1,8 +1,11 @@
 import os
 import json
+import argparse
 import matplotlib.pyplot as plt
 import matplotlib.patches as mpatches
+from matplotlib.ticker import MaxNLocator
 import numpy as np
+from collections import Counter
 
 """
 Tools for visualizing data.
@@ -92,8 +95,8 @@ def sanity_check_evaluation_specs(
     print("done")
 
 if __name__ == "__main__":
-    data_path = "datasets/sanity_check/evaluation_results/sanity_check_evaluation_typesafe_jev-1.14.json"
-    sanity_check_evaluation_specs(
-        data_path=data_path,
-        model_name="Jev-1.14"
-    )
+    data_path = "datasets/sanity_check/evaluation_results/sanity_check_evaluation_microsoft_microsoft-decision-1.1.json"
+    #sanity_check_evaluation_specs(
+    #    data_path=data_path,
+    #    model_name="Microsoft-Decision-1.1"
+    #)
