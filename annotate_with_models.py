@@ -211,14 +211,12 @@ def annotate_data_with_openai(
         prompt = f.read()
 
     questions = dataset["question"]
-    ref_answers = dataset["answer"]
-    generated_answers = dataset["generated_answer"]
-    human_labels = dataset["human_label"]
+    ref_answers = dataset["reference_answers"]
+    generated_answers = dataset["answer_text"]
 
     # Get the generated answers
 
-    labels = []
-    confidences = []
+    labels, reasonings, confidences = [], [], []
     total_tokens = 0
 
     """
@@ -248,52 +246,55 @@ def annotate_data_with_openai(
         )
 
         response = completion.choices[0].message.content 
+        response_dict = ast.literal_eval(response)
+        labels.append(response_dict["label"])
+        reasonings.append(response_dict["reasoning"])
+
         tokens_spent = completion.usage.total_tokens # Cost of this api call
         total_tokens += tokens_spent
 
         # Extract response data based on the prompt type
         if label_type == LABELING_PROBLEM_LABEL:
-            response_dict = ast.literal_eval(response) # Label and confidence decided by model, as Python dict
-            labels.append(response_dict["label"])
             confidences.append(response_dict["confidence"])        
 
-        if label_type == BINARY_LABEL:
-            labels.append(response)
+        #if label_type == BINARY_LABEL:
+        #    labels.append(response)
 
         if i % 5 == 0 and i > 0:
             logs.info(f"{i}/{len(dataset)} QA-pairs annotated. Cost so far: {total_tokens} tokens.")
+            break
 
         response = ast.literal_eval(response)
         logs.info(f"Question number {i+1}:")
         print("##########")
         print("Question:", q)
         print("##########")
-        print(f"Human label:", human_labels[i])
-        print("##########")
+        #print(f"Human label:", human_labels[i])
+        #print("##########")
         print(f"Model name: {annotator_model_name}")
-        print(f"Model reasoning: {response['reasoning']}")
-        print(f"Model label: {response['label']}")
+        print(f"Model reasoning: {response_dict['reasoning']}")
+        print(f"Model label: {response_dict['label']}")
         print("\n")
-
 
     if save_results:
         annotated_dataset = dataset.copy()
 
         # Define the annotation label column name
-        annotation_col_name = "model_label"
+        annotation_col_name = "binary_tree_label"
         if identifier is not None:
             annotation_col_name = f"model_label_v{identifier}"
 
         # Add new columns to the dataframe
         annotated_dataset[annotation_col_name] = labels
-        annotated_dataset["annotator_model"] = [annotator_model_name]*len(labels)
-        annotated_dataset["prompt_name"] = [prompt_name]*len(labels)
+        annotated_dataset["binary_tree_rationale"] = reasonings
+        annotated_dataset["binary_tree_judge_model"] = [annotator_model_name]*len(labels)
+        annotated_dataset["binary_tree_prompt_version"] = [prompt_name]*len(labels)
         
         if label_type == LABELING_PROBLEM_LABEL:
             # For the labeling promblem prompts, include the confidences
             annotated_dataset[f"{annotator_model_name}_confs"] = confidences
 
-        result_path = f"{dataset_path}.csv"
+        result_path = f"{dataset_path}_test.csv"
 
         annotated_dataset.to_csv(result_path, index=False)
         logs.info(f"Results saved to: {result_path}")
@@ -310,11 +311,10 @@ if __name__ == "__main__":
     gpt_oss_120b = "openai/gpt-oss-120b"
     gpt_5p4 = "gpt-5.4"
 
-    ### Main annotation models
     gpt_5p6_sol = "gpt-5.6-sol"
     gpt_6_astra = "gpt-6-astra"
     gpt_6p1_sol = "gpt-6.1-sol"
-    ###
+    gpt_6_luna = "gpt-6-luna"
 
     # Bigger models
     qwen3_next_80b_a3b_instruct = "Qwen/Qwen3-Next-80B-A3B-Instruct" # Try via API
@@ -330,19 +330,18 @@ if __name__ == "__main__":
     # Remember to exclude .csv from dataset_path when annotating data
     
     #annotator_models = [gpt_5p4, gpt_6_astra, gpt_5p6_sol]
-    annotator_models = [gpt_5p6_sol]
+    annotator_models = [gpt_6_luna]
     identifiers = [None]
     
     for model in annotator_models:
-        for idf in identifiers:
-            annotate_data_with_openai(
-                dataset_path="datasets/sanity_check/test_batches/full_set/sanity_check_mislabeled",
-                prompt_name="binary_tree3_prompt6",
-                annotator_model_name=model,
-                label_type=BINARY_LABEL,
-                identifier=idf,
-                save_results=False
-            ) 
+        annotate_data_with_openai(
+            dataset_path="datasets/hallu_corpus_without_activations_v1/data_samples/has_eos_only/llama-3-8b/hotpotqa_train",
+            prompt_name="binary_tree3_prompt6",
+            annotator_model_name=model,
+            label_type=BINARY_LABEL,
+            identifier=None,
+            save_results=True
+        ) 
 
     #annotate_data(
     #    dataset_path="datasets/triviaqa_filtered_samples/data1_size50_reasoning_annotated",

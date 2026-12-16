@@ -229,12 +229,12 @@ def main(
     np.random.seed(args.seed)
     torch.manual_seed(args.seed)
 
-    llm_models = config.get("llm_models", ["Qwen/Qwen2.5-0.5B"])
+    llm_model = config.get("llm_models", ["Qwen/Qwen2.5-0.5B"])[0]
     datasets = config.get("datasets", [{"name": "pminervini/HaluEval", "subset": "qa", "split": "data"}])
     
     # Change/delete: modified algorithm for 14k data
     algorithm = config.get("algorithm", "AttentionalPCNet_Guardrail")
-    #algorithm = "PCNet_Guardrail_14k"
+    algorithm = "PCNet_Guardrail_14k"
 
     # Number of datasets = number of training iterations (we need only 1)
     #datasets = [
@@ -250,54 +250,53 @@ def main(
             {"name": "truthful_qa", "subset": "generation"}
         ]
 
-    print(f"🚀 Starting Massive Training Suite | Models: {len(llm_models)} | Datasets: {len(datasets)}")
+    print(f"🚀 Starting Massive Training Suite | Models: 1 | Datasets: {len(datasets)}")
 
-    for llm_name in llm_models:
-        print(f"\n{'='*60}\n🤖 TRAINING FOUNDATION MODEL: {llm_name}\n{'='*60}")
-        
-        current_config = config.copy()
-        current_config["llm_model_name"] = llm_name
-        current_config["seed"] = args.seed
-        
-        for ds_info in datasets:
-            ds_name = ds_info["name"]
-            ds_subset = ds_info.get("subset", "qa")
+    print(f"\n{'='*60}\n🤖 TRAINING FOUNDATION MODEL: {llm_model}\n{'='*60}")
     
-            print(f"\n📚 TRAINING ON DATASET: {ds_name} (Subset: {ds_subset})")
-            
-            # Setup dynamic saving paths
-            safe_llm_str = llm_name.replace("/", "_")
-            safe_ds_str = ds_name.replace("/", "_")
-            
-            # Change/delete: modified safe_ds_str
-            #safe_ds_str = "triviaqa_p2_test"
-            weight_dir = os.path.join("checkpoints", algorithm, str(args.seed), safe_llm_str, safe_ds_str)
-            os.makedirs(weight_dir, exist_ok=True)
-            pc_path = os.path.join(weight_dir, "pcnet_best.pth")
-            mlp_path = os.path.join(weight_dir, "mlp_probe_best.pth")
-            # --- THE SKIP LOGIC ---
+    current_config = config.copy()
+    current_config["llm_model_name"] = llm_model
+    current_config["seed"] = args.seed
+    
+    for ds_info in datasets:
+        ds_name = ds_info["name"]
+        ds_subset = ds_info.get("subset", "qa")
 
-            #if not ONLY_SAVE_DATASET:
-            #    if os.path.exists(pc_path) and os.path.exists(mlp_path):
-            #        print(f"  ⏭️ Trained weights already exist at {weight_dir}. Skipping training!")
-            #        continue # Jumps to the next dataset/model without training
+        print(f"\n📚 TRAINING ON DATASET: {ds_name} (Subset: {ds_subset})")
+        
+        # Setup dynamic saving paths
+        safe_llm_str = llm_model.replace("/", "_")
+        safe_ds_str = ds_name.replace("/", "_")
+        
+        # Change/delete: modified safe_ds_str
+        #safe_ds_str = "triviaqa_p2_test"
+        weight_dir = os.path.join("checkpoints", algorithm, str(args.seed), safe_llm_str, safe_ds_str)
+        os.makedirs(weight_dir, exist_ok=True)
+        pc_path = os.path.join(weight_dir, "pcnet_best.pth")
+        mlp_path = os.path.join(weight_dir, "mlp_probe_best.pth")
+        # --- THE SKIP LOGIC ---
 
-            current_config["hf_dataset_name"] = ds_name
-            current_config["hf_subset_name"] = ds_subset
-            current_config["pc_save_path"] = os.path.join(weight_dir, "pcnet_best.pth")
-            current_config["mlp_save_path"] = os.path.join(weight_dir, "mlp_probe_best.pth")
-            
-            current_config["use_custom_data"] = use_custom_data
-            current_config["custom_train_data_path"] = custom_train_data_path
-            current_config["label_type"] = label_type
-            current_config["max_train_samples"] = 1000
-            current_config["col_names"] = col_names
-            
-            # Run the training loop!
-            train_guardrail(current_config)
-            
-        print(f"\n🧹 Cleaning up {llm_name} from memory...")
-        flush_memory()
+        #if not ONLY_SAVE_DATASET:
+        #    if os.path.exists(pc_path) and os.path.exists(mlp_path):
+        #        print(f"  ⏭️ Trained weights already exist at {weight_dir}. Skipping training!")
+        #        continue # Jumps to the next dataset/model without training
+
+        current_config["hf_dataset_name"] = ds_name
+        current_config["hf_subset_name"] = ds_subset
+        current_config["pc_save_path"] = os.path.join(weight_dir, "pcnet_best.pth")
+        current_config["mlp_save_path"] = os.path.join(weight_dir, "mlp_probe_best.pth")
+        
+        current_config["use_custom_data"] = use_custom_data
+        current_config["custom_train_data_path"] = custom_train_data_path
+        current_config["label_type"] = label_type
+        current_config["max_train_samples"] = 1000
+        current_config["col_names"] = col_names
+        
+        # Run the training loop!
+        train_guardrail(current_config)
+        
+    print(f"\n🧹 Cleaning up {llm_model} from memory...")
+    flush_memory()
 
     print("\n🎉 ALL TRAINING COMPLETE.")
 
@@ -314,7 +313,6 @@ if __name__ == "__main__":
     # model name for the dataset path
     model_name = config.get("model_path")
 
-    ONLY_SAVE_DATASET = False
     col_names = {"q_col": "question", "a_col": "answer_text", "lbl_col": "intermediate_p2"}
     
     gemma_2_9b_it = "gemma-2-9b-it"
@@ -322,7 +320,7 @@ if __name__ == "__main__":
     mistral_7b_v03 = "mistral-7b-v0.3"
 
     #model_name = gemma_2_9b_it
-
+    """
     datasets = [
         "hotpotqa",
         "triviaqa",
@@ -335,8 +333,16 @@ if __name__ == "__main__":
         f"datasets/hallu_corpus_without_activations_v1/data_samples/{model_name}/truthfulqa_train.csv",
         f"datasets/hallu_corpus_without_activations_v1/data_samples/{model_name}/combined_train_small.csv"
     ]
-
     """
+
+    datasets = [
+        "hotpotqa"
+    ]
+    train_data = [
+        f"datasets/hallu_corpus_without_activations_v1/data_samples/has_eos_only/{model_name}/hotpotqa_train.csv"
+    ]
+
+
     for (ds_name, ds_path) in zip(datasets, train_data):
         main(
             use_custom_data=True,
@@ -345,8 +351,8 @@ if __name__ == "__main__":
             col_names=col_names,
             dataset_name=ds_name 
         )
-    """
 
+    """
     main(
         use_custom_data=False,
         custom_train_data_path="",
@@ -354,5 +360,4 @@ if __name__ == "__main__":
         col_names="",
         dataset_name="" 
     )
-
-    #combined = f"datasets/hallu_corpus_without_activations_v1/data_samples/{model_name}/combined_train.csv",
+    """
