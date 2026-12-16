@@ -121,16 +121,19 @@ def generate_answers(
             dataset = format_trivia_qa(dataset)
 
     dataset = dataset.sample(frac=1).reset_index(drop=True)
+    questions = dataset["question"]
 
     logs.info(f"Dataset length: {dataset.shape}")
     
     # Remove duplicate QA-pairs
+    """
     current_sanity_check_data = pd.read_csv("datasets/sanity_check/sanity_check_v1.csv")
     existing_question_ids = current_sanity_check_data["question_id"]
     dataset = dataset[~dataset["question_id"].isin(existing_question_ids)]
     questions = dataset["question"]
 
     logs.info(f"Dataset length after removing duplicates: {dataset.shape}")
+    """
 
     # Arrays for answers, and 1/0 values indicating if the answers were completed
     answers, is_completed = [], []
